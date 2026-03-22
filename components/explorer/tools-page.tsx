@@ -1,222 +1,161 @@
 "use client";
 
-import * as React from "react";
-import { Search, Sparkles } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronRight, Search, X } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
-import { Card, CardDescription, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { useInspection } from "@/hooks/use-inspection";
-import { useDeferredValue } from "react";
-
-import {
-  EmptyTargetState,
-  InspectionAlerts,
-  JsonViewer,
-  LoadingInspection,
-  PageHeader,
-  SectionExplainer,
-  useTargetUrl,
-} from "./shared";
-
-const RISK_TONE = {
-  low: "success",
-  medium: "warning",
-  high: "danger",
-} as const;
+import { Callout } from "@/components/shared/callout";
+import { JsonViewer } from "@/components/shared/json-viewer";
+import { NotConnectedState, PageLoadingState, RiskBadge } from "@/components/explorer/common";
+import { useExplorer } from "@/lib/store/explorer-context";
 
 export function ToolsPage() {
-  const targetUrl = useTargetUrl();
-  const { data, loading } = useInspection(targetUrl);
-  const [query, setQuery] = React.useState("");
-  const deferredQuery = useDeferredValue(query);
+  const { snapshot, isHydrated } = useExplorer();
+  const [search, setSearch] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const filteredTools = React.useMemo(() => {
-    if (!data) {
-      return [];
-    }
+  useEffect(() => {
+    if (!snapshot?.tools.length) return;
+    setSelectedId((current) => current ?? snapshot.tools[0]?.id ?? null);
+  }, [snapshot]);
 
-    const needle = deferredQuery.trim().toLowerCase();
-    return data.tools.filter((tool) => {
-      if (!needle) {
-        return true;
-      }
-      return `${tool.name} ${tool.title} ${tool.description}`.toLowerCase().includes(needle);
-    });
-  }, [data, deferredQuery]);
+  const filtered = useMemo(() => {
+    if (!snapshot) return [];
 
-  const [selectedName, setSelectedName] = React.useState<string | null>(null);
+    return snapshot.tools.filter(
+      (tool) =>
+        tool.name.toLowerCase().includes(search.toLowerCase()) ||
+        tool.description.toLowerCase().includes(search.toLowerCase()),
+    );
+  }, [search, snapshot]);
 
-  React.useEffect(() => {
-    if (!selectedName && filteredTools[0]) {
-      setSelectedName(filteredTools[0].name);
-    }
-  }, [filteredTools, selectedName]);
+  const selected =
+    snapshot?.tools.find((tool) => tool.id === selectedId) ?? filtered[0] ?? null;
 
-  const selectedTool = filteredTools.find((tool) => tool.name === selectedName) ?? filteredTools[0];
-
-  if (!targetUrl) {
-    return <EmptyTargetState />;
+  if (!isHydrated) {
+    return <PageLoadingState title="Tools" />;
   }
 
-  if (loading && !data) {
-    return <LoadingInspection />;
-  }
-
-  if (!data) {
-    return <EmptyTargetState />;
+  if (!snapshot) {
+    return (
+      <NotConnectedState
+        title="No tool catalog available yet"
+        description="Connect to an MCP server first so the app can list tool definitions and explain how an agent chooses between them."
+      />
+    );
   }
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        eyebrow="Tools"
-        title="Action surface"
-        description="Inspect the tools a server exposes, compare their schemas, and see how an agent would decide whether a tool fits the user's request."
-      />
+    <div className="flex h-[calc(100vh-3.5rem)] flex-col md:h-screen md:flex-row">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="p-6 pb-0 md:p-8 md:pb-0">
+          <h1 className="mb-1 text-foreground">Tools</h1>
+          <p className="mb-6 text-muted-foreground">
+            {snapshot.tools.length} tools exposed by this server
+          </p>
 
-      <InspectionAlerts inspection={data} />
-
-      <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
-        <SectionExplainer
-          title="How agents select tools"
-          icon={<Sparkles className="h-5 w-5" />}
-          body={data.education.tools}
-          bullets={[
-            "The model compares the user's request against tool names and descriptions.",
-            "It uses the input schema to judge whether it can fill the required fields safely.",
-            "Risk hints and wording help the agent distinguish read-only tools from potentially state-changing ones.",
-          ]}
-        />
-
-        <Card>
-          <div className="space-y-3">
-            <CardTitle className="text-lg">Search tools</CardTitle>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search by name, description, or purpose"
-                className="pl-10"
-              />
-            </div>
-            <CardDescription>
-              {filteredTools.length} of {data.tools.length} tools visible.
-            </CardDescription>
+          <div className="relative mb-6">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="text"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search tools..."
+              className="w-full rounded-xl bg-input py-2.5 pl-10 pr-4 text-foreground outline-none placeholder:text-muted-foreground/50"
+            />
           </div>
-        </Card>
-      </div>
-
-      <div className="grid gap-4 xl:grid-cols-[0.95fr_1.05fr]">
-        <div className="space-y-3">
-          {filteredTools.length === 0 ? (
-            <Card>
-              <CardTitle>No matching tools</CardTitle>
-              <CardDescription>
-                Try a broader search term or inspect a server with tool support.
-              </CardDescription>
-            </Card>
-          ) : (
-            filteredTools.map((tool) => (
-              <button
-                key={tool.name}
-                onClick={() => setSelectedName(tool.name)}
-                className={`w-full rounded-2xl border p-5 text-left transition ${
-                  selectedTool?.name === tool.name
-                    ? "border-primary bg-primary/8"
-                    : "border-border bg-card/70 hover:bg-accent/55"
-                }`}
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={RISK_TONE[tool.risk]}>{tool.risk} risk</Badge>
-                  <Badge tone="neutral">{tool.schemaSummary.length} fields</Badge>
-                </div>
-                <div className="mt-3 space-y-1">
-                  <div className="text-lg font-medium text-foreground">{tool.title}</div>
-                  <div className="font-mono text-xs text-primary">{tool.name}</div>
-                  <p className="pt-1 text-sm leading-6 text-muted-foreground">
-                    {tool.description}
-                  </p>
-                </div>
-              </button>
-            ))
-          )}
         </div>
 
-        {selectedTool ? (
-          <Card className="space-y-5">
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge tone={RISK_TONE[selectedTool.risk]}>{selectedTool.risk} risk</Badge>
-                <Badge tone="accent">{selectedTool.name}</Badge>
-              </div>
-              <div className="space-y-2">
-                <CardTitle>{selectedTool.title}</CardTitle>
-                <CardDescription>{selectedTool.description}</CardDescription>
-              </div>
-              <p className="text-sm leading-7 text-muted-foreground">
-                {selectedTool.whyAgentsUseIt}
-              </p>
-            </div>
-
-            <div className="space-y-3">
-              <CardTitle className="text-lg">Input schema summary</CardTitle>
-              <div className="space-y-2">
-                {selectedTool.schemaSummary.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No structured input fields were advertised.
-                  </p>
-                ) : (
-                  selectedTool.schemaSummary.map((field) => (
-                    <div
-                      key={field.name}
-                      className="rounded-2xl border border-border/70 bg-background/60 p-3"
-                    >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-sm text-foreground">{field.name}</span>
-                        <Badge tone="neutral">{field.type}</Badge>
-                        {field.required ? <Badge tone="warning">required</Badge> : null}
-                      </div>
-                      {field.description ? (
-                        <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                          {field.description}
-                        </p>
-                      ) : null}
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div className="grid gap-4">
-              <div>
-                <CardTitle className="mb-3 text-lg">Example agent reasoning path</CardTitle>
-                <div className="space-y-2 text-sm leading-7 text-muted-foreground">
-                  {selectedTool.example.reasoning.map((step) => (
-                    <div key={step} className="flex gap-2">
-                      <span className="mt-2 h-1.5 w-1.5 rounded-full bg-primary/75" />
-                      <span>{step}</span>
-                    </div>
-                  ))}
+        <div className="flex-1 space-y-3 overflow-y-auto px-6 pb-6 md:px-8">
+          {filtered.map((tool) => (
+            <button
+              key={tool.id}
+              onClick={() => setSelectedId(tool.id === selectedId ? null : tool.id)}
+              className={`group w-full rounded-xl border p-4 text-left transition-colors ${
+                selectedId === tool.id
+                  ? "border-primary bg-primary/5"
+                  : "border-border bg-card hover:border-primary/30"
+              }`}
+            >
+              <div className="mb-2 flex items-center justify-between">
+                <span className="font-mono text-foreground">{tool.name}</span>
+                <div className="flex items-center gap-2">
+                  <RiskBadge level={tool.riskLevel} />
+                  <ChevronRight
+                    className={`h-4 w-4 text-muted-foreground transition-transform ${
+                      selectedId === tool.id ? "rotate-90" : ""
+                    }`}
+                  />
                 </div>
               </div>
-              <div>
-                <CardTitle className="mb-3 text-lg">Example request payload</CardTitle>
-                <JsonViewer value={selectedTool.example.request} />
+              <p className="text-sm text-muted-foreground">{tool.description}</p>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {tool.schemaSummary.slice(0, 4).map((item) => (
+                  <span
+                    key={item}
+                    className="rounded bg-accent px-2 py-0.5 font-mono text-xs text-muted-foreground"
+                  >
+                    {item.split(" (")[0]}
+                  </span>
+                ))}
               </div>
-              <div>
-                <CardTitle className="mb-3 text-lg">Example response payload</CardTitle>
-                <JsonViewer value={selectedTool.example.response} />
-              </div>
-              <div>
-                <CardTitle className="mb-3 text-lg">Raw advertised JSON</CardTitle>
-                <JsonViewer value={selectedTool.raw} />
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {selected ? (
+        <div className="hidden w-[430px] flex-col overflow-y-auto border-l border-border bg-card lg:flex">
+          <div className="flex items-center justify-between border-b border-border p-6">
+            <h3 className="font-mono text-foreground">{selected.name}</h3>
+            <button
+              onClick={() => setSelectedId(null)}
+              className="text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="flex-1 space-y-6 p-6">
+            <div>
+              <p className="mb-1 text-sm text-muted-foreground">Description</p>
+              <p className="text-foreground">{selected.description}</p>
+            </div>
+
+            <div>
+              <p className="mb-2 text-sm text-muted-foreground">What this means in MCP</p>
+              <Callout title="Tools let agents take actions or query live systems.">
+                <p>{selected.explanation.whyAgentCares}</p>
+              </Callout>
+            </div>
+
+            <div>
+              <p className="mb-2 text-sm text-muted-foreground">How an agent decides</p>
+              <div className="space-y-2">
+                {selected.exampleInvocation.reasoning.map((reason) => (
+                  <p key={reason} className="rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground">
+                    {reason}
+                  </p>
+                ))}
               </div>
             </div>
-          </Card>
-        ) : null}
-      </div>
+
+            <div>
+              <p className="mb-2 text-sm text-muted-foreground">Input Schema</p>
+              <JsonViewer value={selected.inputSchema} />
+            </div>
+
+            <div>
+              <p className="mb-2 text-sm text-muted-foreground">Example Request</p>
+              <JsonViewer value={selected.exampleInvocation.request} />
+            </div>
+
+            <div>
+              <p className="mb-2 text-sm text-muted-foreground">Example Response</p>
+              <JsonViewer value={selected.exampleInvocation.response} />
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

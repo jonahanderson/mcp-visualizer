@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 
-import { ThemeProvider } from "@/components/providers/theme-provider";
+import { AppShell } from "@/components/layout/app-shell";
+import { AppProviders } from "@/components/layout/providers";
 
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "MCP Explorer",
   description:
-    "An educational MCP inspector that connects to remote servers, visualizes capabilities, and teaches the protocol as you explore.",
+    "Inspect remote MCP servers, understand tools/resources/prompts, and learn how agents actually use them.",
 };
 
 export default function RootLayout({
@@ -18,7 +19,9 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body>
-        <ThemeProvider>{children}</ThemeProvider>
+        <AppProviders>
+          <AppShell>{children}</AppShell>
+        </AppProviders>
       </body>
     </html>
   );

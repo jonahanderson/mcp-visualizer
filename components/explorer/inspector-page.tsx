@@ -1,134 +1,160 @@
 "use client";
 
-import * as React from "react";
-import { Braces, Eye } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { Card, CardDescription, CardTitle } from "@/components/ui/card";
-import { useInspection } from "@/hooks/use-inspection";
-import type { TraceEvent } from "@/types/mcp";
-
-import {
-  EmptyTargetState,
-  InspectionAlerts,
-  JsonViewer,
-  LoadingInspection,
-  PageHeader,
-  TraceTimeline,
-  useTargetUrl,
-} from "./shared";
+import { Callout } from "@/components/shared/callout";
+import { JsonViewer } from "@/components/shared/json-viewer";
+import { NotConnectedState, PageLoadingState } from "@/components/explorer/common";
+import { useExplorer } from "@/lib/store/explorer-context";
 
 export function InspectorPage() {
-  const targetUrl = useTargetUrl();
-  const { data, loading } = useInspection(targetUrl);
-  const [mode, setMode] = React.useState<"friendly" | "raw">("friendly");
-  const [selected, setSelected] = React.useState<TraceEvent | null>(null);
+  const { snapshot, isHydrated } = useExplorer();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [tab, setTab] = useState<"raw" | "friendly">("friendly");
 
-  React.useEffect(() => {
-    if (data?.trace[0] && !selected) {
-      setSelected(data.trace[0]);
-    }
-  }, [data, selected]);
+  const selected = useMemo(() => {
+    if (!snapshot) return null;
+    return snapshot.trace.find((event) => event.id === selectedId) ?? snapshot.trace[0] ?? null;
+  }, [selectedId, snapshot]);
 
-  if (!targetUrl) {
-    return <EmptyTargetState />;
+  if (!isHydrated) {
+    return <PageLoadingState title="Inspector" />;
   }
 
-  if (loading && !data) {
-    return <LoadingInspection />;
-  }
-
-  if (!data) {
-    return <EmptyTargetState />;
+  if (!snapshot) {
+    return (
+      <NotConnectedState
+        title="No trace to inspect yet"
+        description="Connect to a server first so the app can show the JSON-RPC request and response flow that powers the explorer."
+      />
+    );
   }
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        eyebrow="Inspector"
-        title="Trace the JSON-RPC lifecycle"
-        description="This screen shows the request and response timeline so you can inspect the handshake the same way a protocol debugger would."
-      />
+    <div className="flex h-[calc(100vh-3.5rem)] flex-col lg:h-screen lg:flex-row">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="p-6 pb-0 md:p-8 md:pb-0">
+          <h1 className="mb-1 text-foreground">Inspector</h1>
+          <p className="mb-6 text-muted-foreground">JSON-RPC message trace</p>
+        </div>
 
-      <InspectionAlerts inspection={data} />
+        <div className="flex-1 space-y-2 overflow-y-auto px-6 pb-6 md:px-8">
+          {snapshot.trace.map((event) => {
+            const outgoing = event.direction === "outgoing";
 
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant={mode === "friendly" ? "primary" : "outline"}
-          onClick={() => setMode("friendly")}
-        >
-          <Eye className="h-4 w-4" />
-          Friendly view
-        </Button>
-        <Button
-          variant={mode === "raw" ? "primary" : "outline"}
-          onClick={() => setMode("raw")}
-        >
-          <Braces className="h-4 w-4" />
-          Raw JSON
-        </Button>
+            return (
+              <button
+                key={event.id}
+                onClick={() => setSelectedId(event.id === selectedId ? null : event.id)}
+                className={`w-full rounded-xl border p-4 text-left transition-colors ${
+                  selected?.id === event.id
+                    ? "border-primary bg-primary/5"
+                    : "border-border bg-card hover:border-primary/30"
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+                      outgoing ? "bg-blue-100 dark:bg-blue-500/10" : "bg-green-100 dark:bg-green-500/10"
+                    }`}
+                  >
+                    {outgoing ? (
+                      <ArrowUpRight className="h-4 w-4 text-blue-600 dark:text-blue-300" />
+                    ) : (
+                      <ArrowDownLeft className="h-4 w-4 text-green-600 dark:text-green-300" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-sm text-foreground">{event.method}</span>
+                      <span
+                        className={`rounded px-2 py-0.5 text-xs ${
+                          outgoing
+                            ? "bg-blue-100 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300"
+                            : "bg-green-100 text-green-700 dark:bg-green-500/10 dark:text-green-300"
+                        }`}
+                      >
+                        {event.type}
+                      </span>
+                    </div>
+                    <p className="mt-1 font-mono text-xs text-muted-foreground">
+                      {new Date(event.timestamp).toLocaleTimeString()}
+                    </p>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[0.88fr_1.12fr]">
-        <Card>
-          <div className="space-y-4">
-            <CardTitle>Event log</CardTitle>
-            <CardDescription>
-              Each event represents a concrete part of the MCP conversation.
-            </CardDescription>
-            <TraceTimeline
-              trace={data.trace}
-              selectedId={selected?.id}
-              onSelect={setSelected}
-            />
-          </div>
-        </Card>
-
-        <Card>
-          {selected ? (
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <CardTitle>{selected.label}</CardTitle>
-                <CardDescription>{selected.explanation}</CardDescription>
+      <div className="flex flex-col border-t border-border bg-card lg:w-[480px] lg:border-l lg:border-t-0">
+        {selected ? (
+          <>
+            <div className="border-b border-border p-6">
+              <div className="mb-4 flex gap-2">
+                <button
+                  onClick={() => setTab("friendly")}
+                  className={`rounded-lg px-3 py-1.5 text-sm transition-colors ${
+                    tab === "friendly"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:bg-accent"
+                  }`}
+                >
+                  Explained
+                </button>
+                <button
+                  onClick={() => setTab("raw")}
+                  className={`rounded-lg px-3 py-1.5 text-sm transition-colors ${
+                    tab === "raw"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:bg-accent"
+                  }`}
+                >
+                  Raw JSON
+                </button>
               </div>
-              {mode === "friendly" ? (
-                <div className="space-y-4 text-sm leading-7 text-muted-foreground">
-                  <p>
-                    Direction: <span className="text-foreground">{selected.direction}</span>
-                  </p>
-                  <p>
-                    Method: <span className="text-foreground">{selected.method ?? "n/a"}</span>
-                  </p>
-                  <p>
-                    Transport: <span className="text-foreground">{selected.transport}</span>
-                  </p>
-                  <p>
-                    Status: <span className="text-foreground">{selected.status}</span>
-                  </p>
-                  {selected.durationMs ? (
-                    <p>
-                      Duration: <span className="text-foreground">{selected.durationMs} ms</span>
-                    </p>
-                  ) : null}
-                  <p>
-                    Why it matters:{" "}
-                    <span className="text-foreground">
-                      This event is part of the discover-and-inspect loop. Agents depend
-                      on these definitions rather than guessing what the server can do.
-                    </span>
-                  </p>
-                </div>
-              ) : (
+              <h3 className="font-mono text-foreground">{selected.method}</h3>
+            </div>
+            <div className="flex-1 space-y-4 overflow-y-auto p-6">
+              {tab === "raw" ? (
                 <JsonViewer value={selected.payload} />
+              ) : (
+                <>
+                  <div>
+                    <p className="mb-1 text-sm text-muted-foreground">Direction</p>
+                    <p className="capitalize text-foreground">{selected.direction}</p>
+                  </div>
+                  <div>
+                    <p className="mb-1 text-sm text-muted-foreground">Type</p>
+                    <p className="capitalize text-foreground">{selected.type}</p>
+                  </div>
+                  <div>
+                    <p className="mb-1 text-sm text-muted-foreground">What this means</p>
+                    <p className="text-foreground">{selected.summary}</p>
+                  </div>
+                  <Callout title="Why this matters">
+                    <p>
+                      A trustworthy MCP product shows the protocol layer when something is surprising. The event log helps you tell the difference between a UI problem and a real server behavior.
+                    </p>
+                  </Callout>
+                </>
               )}
             </div>
-          ) : (
-            <div className="space-y-2">
-              <CardTitle>No trace event selected</CardTitle>
-              <CardDescription>Pick an event from the timeline to inspect it.</CardDescription>
+          </>
+        ) : (
+          <div className="flex flex-1 items-center justify-center p-8 text-center">
+            <div>
+              <p className="mb-4 text-muted-foreground">Select a message to inspect</p>
+              <Callout title="The JSON-RPC protocol">
+                <p>
+                  MCP uses JSON-RPC 2.0 for communication. Every interaction is a request, response, or notification with method names, parameters, and IDs.
+                </p>
+              </Callout>
             </div>
-          )}
-        </Card>
+          </div>
+        )}
       </div>
     </div>
   );

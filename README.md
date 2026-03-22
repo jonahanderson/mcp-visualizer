@@ -1,126 +1,123 @@
 # MCP Explorer
 
-MCP Explorer is a production-ready educational web app for inspecting remote Model Context Protocol servers.
+MCP Explorer is a Next.js educational inspector for remote MCP servers.
 
-It combines three modes in one interface:
+It is meant to feel like:
 
 - an MCP inspector
 - a protocol debugger
 - a guided tutorial
 
-Users can paste an MCP server URL, connect to it over MCP-style JSON-RPC transport expectations, inspect tools/resources/prompts, and learn what each concept means as they navigate.
+The app lets a user enter a remote MCP server URL, attempts a connection using common remote MCP transports, normalizes the discovered objects, and explains in plain English what an agent would do with them.
 
-## Features
+## What It Covers
 
-- Landing page with a single MCP URL input and sample targets
-- Remote inspection through a Next.js API route so the browser does not need direct CORS access
-- Streamable HTTP MCP initialization and capability discovery
-- Graceful handling for partial capability support
-- Error explanations for invalid URL, unreachable server, auth required, non-MCP endpoints, unsupported transport, malformed responses, and timeouts
-- Server overview page with capability cards and transport details
-- Tools page with search, schema summaries, risk labeling, and example invocations
-- Resources page with resource/template exploration and a tools-vs-resources explainer table
-- Prompts page with arguments, example rendered prompt text, and payload examples
-- Inspector page with JSON-RPC trace events and raw/friendly views
-- Teach Me mode with a progressive walkthrough of the connected server
-- Simulation mode that highlights likely relevant tools/resources/prompts for a natural-language request
-- Mock development server target via `mock://weather-lab`
-- Local browser history for recently inspected servers
-- Dark mode
-
-## Tech Stack
-
-- Next.js App Router
-- TypeScript
-- Tailwind CSS
-- shadcn-style UI primitives
-- next-themes
+- Landing page with MCP URL input, demo mode, and recent local history
+- Server overview with capabilities, standard MCP flow, and product outcomes
+- Tools page with schemas, risk cues, and example JSON-RPC calls
+- Resources page with URI-based context and preview support when available
+- Prompts page with arguments, rendered previews, and example requests
+- Inspector page with request/response trace and plain-English explanations
+- Teach Me mode with a step-by-step MCP walkthrough
+- Simulation mode that ranks relevant tools/resources/prompts for a user request
 
 ## Architecture
 
-The app is intentionally split into layers:
+The code is intentionally split into the layers from the prompt:
 
 - `app/`
-  Next.js routes and API handlers
-- `components/explorer/`
-  Route-level UI for landing, overview, tools, resources, prompts, inspector, teach mode, and simulation
-- `components/ui/`
-  Reusable design primitives
+  Next.js app router pages and the `/api/inspect` route
+- `components/`
+  UI shell, page implementations, and shared primitives
 - `lib/mcp/`
-  Transport, introspection, mock data, normalization, and error handling
+  MCP connection and introspection logic
+- `lib/normalize/`
+  Normalizes discovered MCP objects into a consistent internal snapshot
 - `lib/education/`
-  Educational callout content
-- `lib/simulation.ts`
-  Lightweight reasoning heuristic for simulation mode
-- `hooks/`
-  Client-side inspection state and local history
-- `types/mcp.ts`
-  Normalized internal MCP model
+  Teaching copy and simulation logic
+- `lib/mock/`
+  Mock MCP snapshot used for demo mode
+- `lib/store/`
+  Client-side context for the active inspection session and local history
 
 ## Component Tree
 
-High-level route tree:
+High-level structure:
 
-- `/`
-  `LandingPage`
-- `/explorer`
-  `ExplorerShell`
-  `OverviewPage`
-- `/explorer/tools`
-  `ExplorerShell`
-  `ToolsPage`
-- `/explorer/resources`
-  `ExplorerShell`
-  `ResourcesPage`
-- `/explorer/prompts`
-  `ExplorerShell`
-  `PromptsPage`
-- `/explorer/inspector`
-  `ExplorerShell`
-  `InspectorPage`
-- `/explorer/teach`
-  `ExplorerShell`
-  `TeachPage`
-- `/explorer/simulate`
-  `ExplorerShell`
-  `SimulationPage`
+- `app/layout.tsx`
+  - `AppProviders`
+  - `AppShell`
+    - route page content
+- Landing
+  - connection form
+  - product outcome cards
+  - standard MCP explainer
+  - recent history
+- Server
+  - connection summary cards
+  - capability grid
+  - comparison table
+  - standard flow panels
+- Tools / Resources / Prompts
+  - list panel
+  - selected detail panel
+  - explanation callouts
+  - JSON example viewers
+- Inspector
+  - trace timeline
+  - explained/raw detail panel
+- Teach Me
+  - progress rail
+  - tutorial content
+  - dynamic example
+- Simulation
+  - request input
+  - ranked candidates
+  - rationale panels
 
-Shared explorer building blocks live in `components/explorer/shared.tsx` and include:
+## MCP Introspection Logic
 
-- `PageHeader`
-- `SectionExplainer`
-- `ConnectionSummary`
-- `CapabilityGraph`
-- `JsonViewer`
-- `TraceTimeline`
-- inspection loading/error states
+The live inspector route is implemented in `lib/mcp/inspect.ts`.
 
-## MCP Inspection Flow
+Flow:
 
-`app/api/inspect/route.ts` calls `inspectServer()` from `lib/mcp/introspect.ts`.
+1. Validate the remote URL.
+2. Try Streamable HTTP first.
+3. Fall back to legacy HTTP + SSE if needed.
+4. Connect with the official MCP TypeScript SDK.
+5. Record an `initialize` trace entry.
+6. If supported, list tools, resources, and prompts.
+7. Read one previewable resource when possible for richer context.
+8. Normalize everything into an `ExplorerSnapshot`.
 
-That flow:
+The UI never assumes `/tools` or REST-style endpoints exist. It is built around MCP discovery and JSON-RPC flows.
 
-1. validates the target URL
-2. attempts `initialize` over Streamable HTTP JSON-RPC
-3. sends `notifications/initialized`
-4. lists `tools`, `resources`, `resources/templates`, and `prompts` when the server advertises those capabilities
-5. records a trace log of requests and responses
-6. normalizes the raw protocol objects into a stable internal model for the UI
+## Normalized Model
 
-The transport layer assumes MCP is JSON-RPC based and does not assume REST endpoints like `/tools`.
+The app normalizes server data into:
+
+- `server`
+- `capabilities`
+- `tools`
+- `resources`
+- `prompts`
+- `trace`
+- `teachMe`
+- `simulationExamples`
+
+This keeps the page components simple and lets the educational copy stay consistent across live and mock sessions.
 
 ## Mock Data
 
-Use the built-in mock target:
+Demo mode is powered by `lib/mock/snapshot.ts`.
 
-```text
-mock://weather-lab
-```
+Use it when:
 
-This returns a realistic normalized MCP inspection payload with tools, resources, templates, prompts, and trace events so the app can be explored without a live server.
+- you want to explore the UI without a live server
+- you want to understand the MCP concepts first
+- you need a stable walkthrough for demos or development
 
-## Development
+## Running Locally
 
 Install dependencies:
 
@@ -128,7 +125,7 @@ Install dependencies:
 npm install
 ```
 
-Run the app:
+Start the app:
 
 ```bash
 npm run dev
@@ -140,14 +137,9 @@ Create a production build:
 npm run build
 ```
 
-Type-check the codebase:
-
-```bash
-npm run typecheck
-```
-
 ## Notes
 
-- v1 focuses on unauthenticated or simple public endpoints
-- the explorer currently provides example payloads and teaching previews rather than executing live tool calls
-- live resource reads and richer auth flows are natural next steps
+- The app supports dark mode.
+- Inspection history is stored locally in the browser.
+- v1 focuses on no-auth remote servers or demo mode.
+- Auth/OAuth support is a reasonable next step, but the current UI already explains auth-required failures clearly.

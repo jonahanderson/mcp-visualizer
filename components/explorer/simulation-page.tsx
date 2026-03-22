@@ -1,117 +1,145 @@
 "use client";
 
-import * as React from "react";
-import { BrainCircuit } from "lucide-react";
-import { useDeferredValue } from "react";
+import { useMemo, useState } from "react";
+import { Bot, Sparkles } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
-import { Card, CardDescription, CardTitle } from "@/components/ui/card";
-import { Textarea } from "@/components/ui/textarea";
-import { useInspection } from "@/hooks/use-inspection";
-import { simulateIntent } from "@/lib/simulation";
-
-import {
-  EmptyTargetState,
-  InspectionAlerts,
-  LoadingInspection,
-  PageHeader,
-  SectionExplainer,
-  useTargetUrl,
-} from "./shared";
+import { Callout } from "@/components/shared/callout";
+import { JsonViewer } from "@/components/shared/json-viewer";
+import { Panel } from "@/components/shared/panel";
+import { Textarea } from "@/components/shared/textarea";
+import { ConfidenceBadge, NotConnectedState, PageLoadingState } from "@/components/explorer/common";
+import { simulateAgentSelection } from "@/lib/education/simulator";
+import { useExplorer } from "@/lib/store/explorer-context";
 
 export function SimulationPage() {
-  const targetUrl = useTargetUrl();
-  const { data, loading } = useInspection(targetUrl);
-  const [request, setRequest] = React.useState(
-    "Summarize the next three days of weather for Boston and tell me whether there are any regional alerts.",
+  const { snapshot, isHydrated } = useExplorer();
+  const [request, setRequest] = useState(
+    "Summarize the handbook, then tell me whether I should create a support ticket.",
   );
-  const deferredRequest = useDeferredValue(request);
 
-  if (!targetUrl) {
-    return <EmptyTargetState />;
+  const simulation = useMemo(() => {
+    if (!snapshot) return null;
+    return simulateAgentSelection(request, snapshot);
+  }, [request, snapshot]);
+
+  if (!isHydrated) {
+    return <PageLoadingState title="Simulation" />;
   }
 
-  if (loading && !data) {
-    return <LoadingInspection />;
+  if (!snapshot) {
+    return (
+      <NotConnectedState
+        title="No simulation context available yet"
+        description="Connect to a server first so the app can rank tools, resources, and prompts against a natural-language request."
+      />
+    );
   }
-
-  if (!data) {
-    return <EmptyTargetState />;
-  }
-
-  const result = simulateIntent(deferredRequest, data);
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        eyebrow="Simulation"
-        title="Why an agent might choose these capabilities"
-        description="Enter a natural-language request and compare which tools, resources, or prompts look relevant. The explorer explains its reasoning and clearly signals uncertainty."
-      />
+    <div className="mx-auto max-w-4xl space-y-8 p-6 md:p-10">
+      <div>
+        <h1 className="mb-1 text-foreground">Simulation</h1>
+        <p className="text-muted-foreground">
+          Type a natural-language request and see which tools, resources, or prompts seem relevant.
+        </p>
+      </div>
 
-      <InspectionAlerts inspection={data} />
-
-      <SectionExplainer
-        title="How to read this"
-        icon={<BrainCircuit className="h-5 w-5" />}
-        body="This mode does not claim certainty. It highlights likely candidates based on names, descriptions, and schemas so you can see how capability selection might work in practice."
-      />
-
-      <Card>
-        <div className="space-y-3">
-          <CardTitle>Natural-language request</CardTitle>
-          <Textarea
-            value={request}
-            onChange={(event) => setRequest(event.target.value)}
-            placeholder="Ask for something the connected server might help with"
-          />
-          <CardDescription>{result.uncertainty}</CardDescription>
+      <Panel className="p-6">
+        <div className="mb-4 flex items-center gap-2">
+          <Bot className="h-4 w-4 text-blue-600" />
+          <h2 className="text-foreground">Natural-language request</h2>
         </div>
-      </Card>
+        <Textarea value={request} onChange={(event) => setRequest(event.target.value)} />
+        <div className="mt-4 flex flex-wrap gap-2">
+          {snapshot.simulationExamples.map((example) => (
+            <button
+              key={example}
+              onClick={() => setRequest(example)}
+              className="rounded-lg bg-accent px-3 py-1.5 text-sm text-foreground transition-colors hover:bg-accent/80"
+            >
+              {example}
+            </button>
+          ))}
+        </div>
+      </Panel>
 
-      <Card>
-        <div className="space-y-4">
-          <CardTitle>Simulation result</CardTitle>
-          <CardDescription>{result.summary}</CardDescription>
-          <div className="space-y-3">
-            {result.matches.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted-foreground">
-                No strong heuristic matches were found for this request.
-              </div>
-            ) : (
-              result.matches.map((match) => (
-                <div
-                  key={match.id}
-                  className="rounded-2xl border border-border/70 bg-background/60 p-4"
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone="accent">{match.type}</Badge>
-                    <Badge
-                      tone={
-                        match.confidence === "high"
-                          ? "success"
-                          : match.confidence === "medium"
-                            ? "warning"
-                            : "neutral"
-                      }
-                    >
-                      {match.confidence} confidence
-                    </Badge>
-                    <Badge tone="neutral">score {match.score}</Badge>
-                  </div>
-                  <div className="mt-3 space-y-1">
-                    <div className="text-lg font-medium text-foreground">{match.title}</div>
-                    <div className="font-mono text-xs text-primary">{match.name}</div>
-                    <p className="pt-1 text-sm leading-6 text-muted-foreground">
-                      {match.rationale}
+      <Callout title="Confidence is not certainty" variant="warning">
+        <p>
+          This is a teaching aid. A real agent may inspect more context, ask a follow-up question, or avoid action entirely if the schema is not fully satisfied.
+        </p>
+      </Callout>
+
+      <Panel className="p-6">
+        <div className="mb-2 flex items-center gap-2">
+          <Sparkles className="h-4 w-4 text-amber-500" />
+          <h2 className="text-foreground">Likely matches</h2>
+        </div>
+        <p className="mb-5 text-sm leading-7 text-muted-foreground">{simulation?.summary}</p>
+        <div className="space-y-3">
+          {simulation?.candidates.length ? (
+            simulation.candidates.map((candidate) => (
+              <div key={`${candidate.type}-${candidate.id}`} className="rounded-xl bg-muted/40 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-foreground">{candidate.label}</p>
+                    <p className="mt-1 text-xs uppercase tracking-[0.16em] text-muted-foreground">
+                      {candidate.type}
                     </p>
                   </div>
+                  <ConfidenceBadge confidence={candidate.confidence} />
                 </div>
-              ))
-            )}
-          </div>
+                <div className="mt-4 space-y-2">
+                  {candidate.why.map((reason) => (
+                    <p key={reason} className="text-sm text-muted-foreground">
+                      {reason}
+                    </p>
+                  ))}
+                </div>
+                <Callout title="Why this is still only a hint" variant="tip" className="mt-4">
+                  <p>{candidate.caution}</p>
+                </Callout>
+              </div>
+            ))
+          ) : (
+            <Callout title="No strong match yet" variant="warning">
+              <p>Try a more specific request. In a live product, this is often where the model asks a clarifying question.</p>
+            </Callout>
+          )}
         </div>
-      </Card>
+      </Panel>
+
+      <Panel className="p-6">
+        <h2 className="mb-4 text-foreground">Standard agent flow</h2>
+        <div className="space-y-3">
+          {simulation?.standardFlow.map((item) => (
+            <p key={item} className="rounded-xl bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
+              {item}
+            </p>
+          ))}
+        </div>
+      </Panel>
+
+      <Panel className="p-6">
+        <h2 className="mb-4 text-foreground">Step-by-step: how an agent may interact with this server</h2>
+        <div className="space-y-3">
+          {simulation?.walkthrough.map((step, index) => (
+            <div key={step.id} className="rounded-xl bg-muted/40 p-4">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground">
+                  {index + 1}
+                </span>
+                <p className="text-sm font-medium text-foreground">{step.title}</p>
+              </div>
+              <p className="mt-3 text-sm text-muted-foreground">{step.detail}</p>
+              {step.payload ? (
+                <div className="mt-4">
+                  <JsonViewer value={step.payload} />
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      </Panel>
     </div>
   );
 }

@@ -1,46 +1,39 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
-import { inspectServer } from "@/lib/mcp/introspect";
+import { inspectServer, toConnectionError } from "@/lib/mcp/inspect";
+import type { InspectionApiResponse } from "@/lib/types";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const inspectSchema = z.object({
+  url: z.string().trim().optional(),
+  demo: z.boolean().optional(),
+});
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as { targetUrl?: string };
-    const targetUrl = body.targetUrl?.trim();
+    const body = inspectSchema.parse(await request.json());
+    const snapshot = await inspectServer(body.url ?? "", body.demo === true);
 
-    if (!targetUrl) {
-      return NextResponse.json(
-        {
-          ok: false,
-          errors: [
-            {
-              title: "Missing target URL",
-              explanation: "No MCP server URL was provided to the inspect endpoint.",
-            },
-          ],
-        },
-        { status: 400 },
-      );
-    }
-
-    const inspection = await inspectServer(targetUrl);
-    return NextResponse.json(inspection, {
-      status: inspection.ok ? 200 : 422,
+    return NextResponse.json<InspectionApiResponse>({
+      ok: true,
+      snapshot,
     });
   } catch (error) {
-    return NextResponse.json(
+    const connectionError = toConnectionError(error);
+
+    return NextResponse.json<InspectionApiResponse>(
       {
         ok: false,
-        errors: [
-          {
-            title: "Inspection request failed",
-            explanation:
-              error instanceof Error ? error.message : "Unexpected request failure",
-          },
-        ],
+        error: connectionError,
       },
-      { status: 500 },
+      {
+        status: connectionError.statusCode && connectionError.statusCode >= 400
+          ? connectionError.statusCode
+          : 400,
+      },
     );
   }
 }

@@ -1,179 +1,117 @@
 "use client";
 
-import * as React from "react";
-import { Sparkles, Variable } from "lucide-react";
+import { useEffect, useState } from "react";
+import { MessageSquare } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
-import { Card, CardDescription, CardTitle } from "@/components/ui/card";
-import { useInspection } from "@/hooks/use-inspection";
-
-import {
-  EmptyTargetState,
-  InspectionAlerts,
-  JsonViewer,
-  LoadingInspection,
-  PageHeader,
-  SectionExplainer,
-  useTargetUrl,
-} from "./shared";
+import { Callout } from "@/components/shared/callout";
+import { JsonViewer } from "@/components/shared/json-viewer";
+import { Panel } from "@/components/shared/panel";
+import { NotConnectedState, PageLoadingState } from "@/components/explorer/common";
+import { useExplorer } from "@/lib/store/explorer-context";
 
 export function PromptsPage() {
-  const targetUrl = useTargetUrl();
-  const { data, loading } = useInspection(targetUrl);
-  const [selectedName, setSelectedName] = React.useState<string | null>(null);
+  const { snapshot, isHydrated } = useExplorer();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  React.useEffect(() => {
-    if (data?.prompts[0] && !selectedName) {
-      setSelectedName(data.prompts[0].name);
-    }
-  }, [data, selectedName]);
+  useEffect(() => {
+    if (!snapshot?.prompts.length) return;
+    setSelectedId((current) => current ?? snapshot.prompts[0]?.id ?? null);
+  }, [snapshot]);
 
-  if (!targetUrl) {
-    return <EmptyTargetState />;
+  const selected =
+    snapshot?.prompts.find((prompt) => prompt.id === selectedId) ?? snapshot?.prompts[0];
+
+  if (!isHydrated) {
+    return <PageLoadingState title="Prompts" />;
   }
 
-  if (loading && !data) {
-    return <LoadingInspection />;
+  if (!snapshot) {
+    return (
+      <NotConnectedState
+        title="No prompt templates available yet"
+        description="Connect to a server first so the app can show reusable prompt templates and explain where they fit relative to tools and resources."
+      />
+    );
   }
-
-  if (!data) {
-    return <EmptyTargetState />;
-  }
-
-  const selectedPrompt =
-    data.prompts.find((prompt) => prompt.name === selectedName) ?? data.prompts[0];
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        eyebrow="Prompts"
-        title="Template surface"
-        description="Prompts are reusable templates exposed by the server. They help teach recommended interaction patterns and can make recurring workflows easier to launch."
-      />
-
-      <InspectionAlerts inspection={data} />
-
-      <div className="grid gap-4 xl:grid-cols-[1fr_1fr]">
-        <SectionExplainer
-          title="When prompts help"
-          icon={<Sparkles className="h-5 w-5" />}
-          body={data.education.prompts}
-          bullets={[
-            "Prompts are useful when a server wants to teach a recommended workflow.",
-            "Arguments behave like structured inputs that customize the rendered prompt.",
-            "An agent may use prompts when they encode domain guidance that would be tedious to recreate from scratch.",
-          ]}
-        />
-
-        <Card>
-          <div className="space-y-3">
-            <CardTitle>Available prompts</CardTitle>
-            <CardDescription>
-              {data.prompts.length > 0
-                ? `${data.prompts.length} prompts discovered on this server.`
-                : "This server did not advertise prompt support."}
-            </CardDescription>
-            <div className="space-y-3">
-              {data.prompts.map((prompt) => (
-                <button
-                  key={prompt.name}
-                  onClick={() => setSelectedName(prompt.name)}
-                  className={`w-full rounded-2xl border p-4 text-left transition ${
-                    selectedPrompt?.name === prompt.name
-                      ? "border-primary bg-primary/8"
-                      : "border-border bg-card/70 hover:bg-accent/55"
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone="warning">{prompt.arguments.length} args</Badge>
-                    <Badge tone="neutral">{prompt.name}</Badge>
-                  </div>
-                  <div className="mt-3">
-                    <div className="font-medium text-foreground">{prompt.title}</div>
-                    <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                      {prompt.description}
-                    </p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-        </Card>
+    <div className="mx-auto max-w-4xl space-y-8 p-6 md:p-10">
+      <div>
+        <h1 className="mb-1 text-foreground">Prompts</h1>
+        <p className="text-muted-foreground">
+          {snapshot.prompts.length} reusable prompt templates
+        </p>
       </div>
 
-      {selectedPrompt ? (
-        <Card className="space-y-5">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge tone="warning">{selectedPrompt.arguments.length} args</Badge>
-              <Badge tone="accent">{selectedPrompt.name}</Badge>
-            </div>
-            <CardTitle>{selectedPrompt.title}</CardTitle>
-            <CardDescription>{selectedPrompt.description}</CardDescription>
-            <p className="text-sm leading-7 text-muted-foreground">
-              {selectedPrompt.whyAgentsUseIt}
-            </p>
-          </div>
-
-          <div className="grid gap-4 xl:grid-cols-[0.8fr_1.2fr]">
-            <div className="space-y-3">
-              <CardTitle className="text-lg">Arguments</CardTitle>
-              {selectedPrompt.arguments.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  This prompt does not require any arguments.
-                </p>
-              ) : (
-                selectedPrompt.arguments.map((arg) => (
-                  <div
-                    key={arg.name}
-                    className="rounded-2xl border border-border/70 bg-background/60 p-4"
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Variable className="h-4 w-4 text-primary" />
-                      <span className="font-mono text-sm text-foreground">{arg.name}</span>
-                      {arg.required ? <Badge tone="warning">required</Badge> : null}
-                    </div>
-                    {arg.description ? (
-                      <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                        {arg.description}
-                      </p>
-                    ) : null}
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="space-y-4">
-              <div>
-                <CardTitle className="mb-3 text-lg">Example rendered prompt</CardTitle>
-                <div className="rounded-2xl border border-border/70 bg-background/60 p-4 text-sm leading-7 text-muted-foreground">
-                  {selectedPrompt.exampleRenderedPrompt}
+      <div className="space-y-4">
+        {snapshot.prompts.map((prompt) => (
+          <button
+            key={prompt.id}
+            onClick={() => setSelectedId(prompt.id)}
+            className="block w-full text-left"
+          >
+            <div
+              className={`rounded-xl border bg-card p-6 ${
+                selected?.id === prompt.id ? "border-primary/30" : "border-border"
+              }`}
+            >
+              <div className="mb-3 flex items-center gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-violet-100 dark:bg-violet-500/10">
+                  <MessageSquare className="h-4 w-4 text-violet-600 dark:text-violet-300" />
                 </div>
+                <h3 className="font-mono text-foreground">{prompt.name}</h3>
               </div>
-              <div>
-                <CardTitle className="mb-3 text-lg">Example request payload</CardTitle>
-                <JsonViewer value={selectedPrompt.example.request} />
-              </div>
-              <div>
-                <CardTitle className="mb-3 text-lg">Example response payload</CardTitle>
-                <JsonViewer value={selectedPrompt.example.response} />
-              </div>
-              <div>
-                <CardTitle className="mb-3 text-lg">Raw advertised JSON</CardTitle>
-                <JsonViewer value={selectedPrompt.raw} />
-              </div>
+              <p className="mb-4 text-muted-foreground">{prompt.description}</p>
+
+              {prompt.arguments.length > 0 ? (
+                <div>
+                  <p className="mb-2 text-sm text-muted-foreground">Arguments</p>
+                  <div className="space-y-2">
+                    {prompt.arguments.map((argument) => (
+                      <div
+                        key={argument.name}
+                        className="flex items-center gap-3 rounded-lg bg-muted/40 px-3 py-2"
+                      >
+                        <span className="font-mono text-sm text-foreground">{argument.name}</span>
+                        {argument.required ? (
+                          <span className="rounded bg-red-100 px-1.5 py-0.5 text-xs text-red-600 dark:bg-red-500/10 dark:text-red-300">
+                            required
+                          </span>
+                        ) : null}
+                        <span className="ml-auto text-sm text-muted-foreground">
+                          {argument.description}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
             </div>
+          </button>
+        ))}
+      </div>
+
+      <Callout title="When agents use prompts">
+        <p>{selected?.explanation.summary}</p>
+        <p className="mt-2">{selected?.explanation.whyAgentCares}</p>
+      </Callout>
+
+      {selected ? (
+        <Panel className="p-6">
+          <h2 className="mb-2 text-foreground">{selected.title} example</h2>
+          <p className="mb-4 text-sm text-muted-foreground">
+            A server-defined prompt template can help the model reuse a known-good workflow instead of inventing a structure from scratch.
+          </p>
+          <div className="space-y-4">
+            <div className="rounded-xl bg-muted/50 p-4">
+              <pre className="whitespace-pre-wrap text-sm text-foreground">
+                <code>{selected.renderedPreview}</code>
+              </pre>
+            </div>
+            <JsonViewer value={selected.exampleInvocation.request} />
           </div>
-        </Card>
-      ) : (
-        <Card>
-          <CardTitle>No prompts available</CardTitle>
-          <CardDescription>
-            This server did not advertise prompt templates, so an agent would focus on
-            tools and resources instead.
-          </CardDescription>
-        </Card>
-      )}
+        </Panel>
+      ) : null}
     </div>
   );
 }
